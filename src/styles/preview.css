@@ -10,6 +10,7 @@ body:has(.pv-page) {
 .pv-page {
   --pv-journal-paper: #eff4f2;
   --pv-review-paper: #f2f3ed;
+  --sc-paper-timeline: #eaf0eb;
   --pv-journal-travel: 410svh;
   --pv-review-hold: calc(var(--pv-journal-travel) * 0.26);
   --pv-review-rest: clamp(160px, 24svh, 240px);

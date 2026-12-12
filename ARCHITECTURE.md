@@ -89,7 +89,9 @@ Astro 负责在构建阶段生成页面结构，组件中的 `<script>` 只在�
 
 ### 2.2 长评尾章与独立阅读页
 
-`src/components/preview/PreviewLongReviews.astro` 直接拼接在 `HomeInformation.astro` 的「观看时间轴」之后、「页脚」之前，读取 `bangumi.json` 中的 `longReviews` 字段，以暗场沉降过渡承接时间轴，依次展示各篇长评的双栏停驻舞台、完整 `[ ARCHIVE ]` 作品档案与 `[ESC]` 全屏目录抽屉，尾声自然回归浅纸白并衔接页脚。其滚动边界统一并入 `src/scripts/preview-snap.ts`，视觉动效由 `src/scripts/preview-long-reviews.ts` 与 `src/styles/preview-long-reviews.css` 负责；「评分与短评」中已关联长评的作品也会同步呈现「阅读长评」入口。
+`src/components/preview/PreviewLongReviews.astro` 位于 `HomeInformation.astro` 的「观看时间轴」与页脚之间，读取 `bangumi.json` 中的 `longReviews`。有长评时，`src/scripts/preview-curtain.ts` 从当前可见的时间轴曲线展开扉页，再揭开首篇长评的主图。月份选择与长评顺序相互独立。`src/scripts/preview-snap.ts` 统一控制滚动边界和首图停靠。
+
+`src/scripts/preview-long-reviews.ts` 与 `src/styles/preview-long-reviews.css` 负责双栏停驻阅读、跨篇换色、`[ ARCHIVE ]` 作品档案和 `[ESC]` 全屏目录。尾声回归浅纸白并衔接页脚。「评分与短评」中已关联长评的作品也会呈现「阅读长评」入口。
 
 `src/pages/reviews/[id].astro` 在构建期按 `longReviews` 生成每篇长评的静态阅读页（`/reviews/{id}/`），采用独立样式 `src/styles/long-review-article.css`，保留原文段落、顶部 3px 阅读进度条、关联作品档案与灯箱预览，支持一键返回主站对应长评位置。
 

@@ -321,56 +321,134 @@ body.is-lr-shelf-open {
   display: inline-block;
 }
 
-/* ---------- 2. Curtain Descent Bridge (WatchTimeline -> Long Reviews) ---------- */
+/* ---------- 2. 时间轴升幕与长评扉页 ---------- */
 
 .pv-lr-curtain {
   position: relative;
-  height: 56svh;
-  min-height: 360px;
+  color: var(--lr-fg);
 }
 
 .pv-lr-curtain-pin {
-  position: sticky;
-  top: 0;
-  height: 56svh;
-  min-height: 360px;
+  position: relative;
+  padding: 12svh 0;
   display: grid;
   place-items: center;
-  padding-inline: var(--lr-gutter);
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
 }
 
-.pv-lr-curtain-inner {
+.pv-lr-wave {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pv-lr-frontispiece {
+  position: relative;
+  margin: 0;
+  width: 100%;
   text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-  will-change: transform, opacity;
+  font: 400 min(24vw, 21svh, 248px)/0.99 "Times New Roman", Times, serif;
+  letter-spacing: -0.065em;
+  text-indent: -0.065em;
 }
 
-.pv-lr-curtain-kicker {
-  margin: 0;
-  font-family: var(--lr-mono);
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--lr-muted);
+.pv-lr-leaf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(20px, 4svh, 52px);
 }
 
-.pv-lr-curtain-title {
-  margin: 0;
-  font-family: var(--lr-serif);
-  font-size: clamp(38px, 5vw, 68px);
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-indent: 0.14em;
-  line-height: 1.2;
+.pv-lr-leaf--top [lang="en"] {
+  font-style: italic;
+  padding-right: 0.06em;
 }
 
-.pv-lr-curtain-rule {
-  width: 1px;
-  height: 54px;
+.pv-lr-folio {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  font: 500 clamp(13px, 1vw, 17px)/1.4 var(--lr-serif);
+  letter-spacing: 0.38em;
+  text-indent: 0.38em;
+}
+
+.pv-lr-folio::before,
+.pv-lr-folio::after {
+  content: "";
+  width: clamp(36px, 5vw, 88px);
+  height: 1px;
   background: var(--lr-border);
-  display: block;
+}
+
+/* 上一屏离场与一屏扉页共同组成两屏行程。无脚本或减少动态效果时保留静态章名。 */
+@media (prefers-reduced-motion: no-preference) {
+  .pv-lr.has-curtain .pv-lr-curtain {
+    height: 100svh;
+  }
+
+  .pv-lr.has-curtain .pv-lr-curtain-pin {
+    position: fixed;
+    inset: 0;
+    padding: 0;
+    visibility: hidden;
+  }
+
+  .pv-lr.is-opening .pv-lr-curtain-pin {
+    visibility: visible;
+  }
+
+  .pv-lr.is-rising .pv-lr-curtain {
+    background: var(--lr-wave-paper, var(--sc-paper-timeline));
+  }
+
+  .pv-lr.is-rising .pv-lr-wave {
+    display: block;
+  }
+
+  .pv-lr.is-opening .pv-lr-frontispiece {
+    opacity: var(--lr-title-opacity);
+    transform: translateY(var(--lr-title-y));
+  }
+
+  .pv-lr.is-opening .pv-lr-leaf--top {
+    opacity: var(--lr-long);
+    transform: translateY(calc(-1 * var(--lr-spread) - var(--lr-clearance)));
+  }
+
+  .pv-lr.is-opening .pv-lr-leaf--bottom {
+    opacity: var(--lr-reviews);
+    transform: translateY(var(--lr-spread));
+  }
+
+  .pv-lr.is-opening .pv-lr-folio {
+    opacity: var(--lr-folio);
+  }
+
+  /* 裁切真实图框，保留原图比例。锁定后彻底交还给正文的 sticky 布局。 */
+  .pv-lr.is-opening .pv-lr-edition:first-child {
+    pointer-events: none;
+  }
+
+  .pv-lr.is-opening .pv-lr-edition:first-child .pv-lr-stage-plate {
+    transform: translate3d(var(--lr-cover-x), var(--lr-cover-y), 0);
+    clip-path: inset(var(--lr-crop-y) var(--lr-crop-x) round 8px);
+    box-shadow: none;
+  }
+
+  .pv-lr.is-opening .pv-lr-edition:first-child .pv-lr-stage-zoom,
+  .pv-lr.is-opening .pv-lr-edition:first-child .pv-lr-rail-col {
+    opacity: var(--lr-text-in);
+  }
+
+  .pv-lr.is-opening .pv-lr-edition:first-child .pv-lr-rail-col {
+    /* 只在页边距内跟随图框，避免过渡期间撑宽页面。 */
+    transform: translate3d(min(var(--lr-gutter), var(--lr-cover-x)), var(--lr-rail-y), 0);
+  }
 }
 
 /* ---------- 3. Essay Editions Stack ---------- */
@@ -1154,12 +1232,6 @@ a.pv-lr-ledger-row:hover .pv-lr-ledger-val {
   .pv-lr-marquee-rail {
     width: 100%;
     padding-right: var(--lr-gutter);
-  }
-
-  .pv-lr-curtain,
-  .pv-lr-curtain-pin {
-    height: 46svh;
-    min-height: 260px;
   }
 
   .pv-lr-split {

@@ -245,6 +245,8 @@ export function setupPreviewShowcase() {
   const proxyScore = track.querySelector<HTMLElement>("[data-sc-proxy-score]")!;
 
   const tlSection = track.querySelector<HTMLElement>("[data-sc-timeline-section]")!;
+  const timelineShell = tlSection.querySelector<HTMLElement>(".pv-sc-shell--timeline")!;
+  const longReviews = document.querySelector<HTMLElement>("[data-pv-long-reviews]");
   const timelineTop = track.querySelector<HTMLElement>("[data-sc-timeline-top]")!;
   const polaroidStage = track.querySelector<HTMLElement>("[data-sc-polaroid-stage]")!;
   const polaroidRing = track.querySelector<HTMLElement>("[data-sc-polaroid-ring]")!;
@@ -1325,6 +1327,13 @@ export function setupPreviewShowcase() {
     const isDesktop = desktopHandoffQuery.matches && !reducedMotion.matches;
     revSection.dataset.scHandoff = isDesktop ? "sticky" : "static";
 
+    // 等最后一行时间轴滚入视口再收拢照片，长于一屏的手机布局也能完整浏览。
+    const exit = longReviews && !reducedMotion.matches
+      ? clamp01((1 - longReviews.getBoundingClientRect().top / window.innerHeight) / .36)
+      : 0;
+    const fan = 1 - easeInOutCubic(clamp01(exit * 1.45));
+    timelineShell.style.opacity = String(1 - easeInOutCubic(exit));
+
     const backdropReady =
       !hasJournal ||
       reducedMotion.matches ||
@@ -1347,7 +1356,7 @@ export function setupPreviewShowcase() {
       revSection.inert = journalReveal < 1;
       tlSection.style.opacity = "1";
       tlSection.style.pointerEvents = "auto";
-      tlSection.inert = false;
+      tlSection.inert = exit > .01;
       timelineTop.style.transform = "";
       timelineTop.style.opacity = "";
       timelineCopy.style.transform = "";
@@ -1361,7 +1370,7 @@ export function setupPreviewShowcase() {
       if (rulerCurveEl) rulerCurveEl.style.clipPath = "";
       if (rulerAreaEl) rulerAreaEl.style.opacity = "";
       deckGatherProgress = 0;
-      scrollFanFactor = 1;
+      scrollFanFactor = fan;
       applyEntryMotion(journalReveal);
       applyPolaroidPositions(false);
       return;
@@ -1503,13 +1512,13 @@ export function setupPreviewShowcase() {
     } else {
       tlSection.style.opacity = "1";
       tlSection.style.pointerEvents = p > 0.86 ? "auto" : "none";
-      tlSection.inert = p <= 0.86;
+      tlSection.inert = p <= 0.86 || exit > .01;
 
       polaroidDeck.style.opacity = String(deckIn.toFixed(3));
       polaroidSleeve.style.opacity = String(sleeveIn.toFixed(3));
       polaroidSleeve.style.transform = `translateX(-50%) translateY(${((1 - sleeveIn) * 20).toFixed(1)}px) rotate(-1.5deg)`;
 
-      scrollFanFactor = easeOutCubic(clamp01((p - 0.76) / 0.24));
+      scrollFanFactor = easeOutCubic(clamp01((p - 0.76) / 0.24)) * fan;
       applyPolaroidPositions(false);
 
       timelineTop.style.opacity = String(rightIn.toFixed(3));
@@ -1738,6 +1747,8 @@ export function setupPreviewShowcase() {
     updateMotion();
   };
   window.addEventListener("resize", handleLayoutChange, { passive: true });
+  // 窄屏短评的实际高度会随内容和上方海报动画初始化而变，保持回滑锚点对准时间轴。
+  new ResizeObserver(updateStaticAnchors).observe(track);
   desktopHandoffQuery.addEventListener("change", handleLayoutChange);
   reducedMotion.addEventListener("change", handleLayoutChange);
 

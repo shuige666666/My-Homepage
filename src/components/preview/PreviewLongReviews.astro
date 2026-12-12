@@ -80,6 +80,7 @@ const firstHero = firstReview?.primaryVisual ?? firstReview?.gallery[0] ?? null;
     data-pv-long-reviews
     data-lr-first-bg={firstTheme.bg}
     data-lr-first-fg={firstTheme.fg}
+    style={`--lr-bg: rgb(${firstTheme.bg}); --lr-fg: rgb(${firstTheme.fg})`}
     aria-label="长评"
   >
     <!-- 顶部条件显现的双层细线栏（仅进入长评区间后从顶边滑入，退回时间轴或页脚时收起） -->
@@ -137,14 +138,29 @@ const firstHero = firstReview?.primaryVisual ?? firstReview?.gallery[0] ?? null;
       </div>
     </nav>
 
-    <!-- 从浅灰绿「观看时间轴」沉降入深色「长评」的暗场过渡幕 -->
+    <!-- 曲线沿用时间轴当前可见的部分。扉页打开时直接露出下方首篇的真实配图。 -->
     <div class="pv-lr-curtain" data-lr-curtain>
-      <div class="pv-lr-curtain-pin" data-lr-curtain-pin>
-        <div class="pv-lr-curtain-inner" data-lr-curtain-copy>
-          <p class="pv-lr-curtain-kicker">LONG REVIEWS · {String(reviews.length).padStart(2, "0")} 篇</p>
-          <h2 class="pv-lr-curtain-title">长评</h2>
-          <span class="pv-lr-curtain-rule" aria-hidden="true"></span>
-        </div>
+      <div class="pv-lr-curtain-pin">
+        <svg class="pv-lr-wave" aria-hidden="true">
+          <defs>
+            <!-- 渐变随曲线的实际高度伸展，底部保留一段纯色。 -->
+            <linearGradient id="pv-lr-wave-ink" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="var(--lr-wave-rim)" />
+              <stop offset="72%" stop-color="var(--lr-wave-base)" />
+            </linearGradient>
+          </defs>
+          <path data-lr-wave fill="url(#pv-lr-wave-ink)" />
+        </svg>
+        <h2 class="pv-lr-frontispiece" aria-label="长评">
+          <span class="pv-lr-leaf pv-lr-leaf--top" aria-hidden="true">
+            <span class="pv-lr-folio">长评</span>
+            <span lang="en">Long</span>
+          </span>
+          <span class="pv-lr-leaf pv-lr-leaf--bottom" aria-hidden="true">
+            <span lang="en">Reviews</span>
+            <span class="pv-lr-folio">{String(reviews.length).padStart(2, "0")} 篇</span>
+          </span>
+        </h2>
       </div>
     </div>
 

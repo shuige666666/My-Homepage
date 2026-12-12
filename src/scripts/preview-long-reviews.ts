@@ -1,3 +1,5 @@
+import { setupReviewCurtain } from "./preview-curtain";
+
 export interface LongReviewStop {
   id: string;
   lockY: number;
@@ -23,11 +25,11 @@ const smoothstep = (t: number) => {
 let cachedStickyTop = 146;
 let cachedStickyWidth = -1;
 
-function readStickyTop(stageCol: HTMLElement | null): number {
+/** 首篇的上留白随两行导航和标题带调整，窄屏与桌面共用同一个停靠基准。 */
+function readStickyTop(firstEdition: HTMLElement): number {
   const vw = window.innerWidth;
-  if (vw <= 1024) return 86;
-  if (cachedStickyWidth !== vw && stageCol) {
-    cachedStickyTop = parseFloat(getComputedStyle(stageCol).top) || 146;
+  if (cachedStickyWidth !== vw) {
+    cachedStickyTop = parseFloat(getComputedStyle(firstEdition).paddingTop);
     cachedStickyWidth = vw;
   }
   return cachedStickyTop;
@@ -41,14 +43,13 @@ export function getLongReviewStops(scrollY = window.scrollY): LongReviewStop[] {
   const root = document.querySelector<HTMLElement>("[data-pv-long-reviews]");
   if (!root) return [];
   const editions = Array.from(root.querySelectorAll<HTMLElement>(".pv-lr-edition"));
+  const stickyTop = readStickyTop(editions[0]);
 
   return editions
     .map((ed) => {
       const split = ed.querySelector<HTMLElement>(".pv-lr-split");
-      const stageCol = ed.querySelector<HTMLElement>(".pv-lr-stage-col");
       const plate = ed.querySelector<HTMLElement>("[data-lr-plate]");
-      if (!split || !stageCol || !plate) return null;
-      const stickyTop = readStickyTop(stageCol);
+      if (!split || !plate) return null;
       const splitTop = split.getBoundingClientRect().top + scrollY;
       const lockY = Math.max(0, Math.round(splitTop - stickyTop));
       const travel = Math.max(0, split.offsetHeight - plate.offsetHeight);
@@ -57,7 +58,7 @@ export function getLongReviewStops(scrollY = window.scrollY): LongReviewStop[] {
     .filter((v): v is LongReviewStop => Boolean(v));
 }
 
-/** 初始化主站尾部「长评」章节的暗场过渡、跨篇换色、左图纵轴平移与目录抽屉。 */
+/** 初始化主站尾部「长评」章节的曲线扉页、跨篇换色、左图纵轴平移与目录抽屉。 */
 export function setupPreviewLongReviews() {
   const section = document.querySelector<HTMLElement>("[data-pv-long-reviews]");
   if (!section) return;
@@ -71,15 +72,12 @@ export function setupPreviewLongReviews() {
   const ringFill = section.querySelector<SVGCircleElement>("[data-lr-ring-fill]");
   const dockPill = section.querySelector<HTMLAnchorElement>("[data-lr-dock]");
 
-  const curtain = section.querySelector<HTMLElement>("[data-lr-curtain]");
-  const curtainCopy = section.querySelector<HTMLElement>("[data-lr-curtain-copy]");
+  const updateCurtain = setupReviewCurtain(section);
   const outro = section.querySelector<HTMLElement>("[data-lr-outro]");
 
   const editions = Array.from(section.querySelectorAll<HTMLElement>(".pv-lr-edition"));
   const themeNodes = Array.from(section.querySelectorAll<HTMLElement>("[data-lr-theme-section]"));
 
-  const timelinePaperBg: Rgb = [234, 240, 235]; // WatchTimeline --sc-paper-timeline (#eaf0eb)
-  const timelineInkFg: Rgb = [37, 62, 73];
   const firstBg = parseRgb(section.dataset.lrFirstBg, [74, 31, 42]);
   const firstFg = parseRgb(section.dataset.lrFirstFg, [244, 206, 216]);
 
@@ -94,7 +92,6 @@ export function setupPreviewLongReviews() {
     return {
       edition: ed,
       split: ed.querySelector<HTMLElement>(".pv-lr-split"),
-      stageCol: ed.querySelector<HTMLElement>(".pv-lr-stage-col"),
       plate: ed.querySelector<HTMLElement>("[data-lr-plate]"),
       backdrop,
       expansion: ed.querySelector<HTMLElement>(".pv-lr-expansion"),
@@ -152,14 +149,13 @@ export function setupPreviewLongReviews() {
     // ==================== 1. 纯 READ 阶段（统一读取几何，避免读写交错触发同步重排） ====================
     const secRect = section!.getBoundingClientRect();
     const firstEd = editions[0];
-    const firstEdRect = firstEd?.getBoundingClientRect() ?? null;
-    const curtainTop = curtain ? curtain.getBoundingClientRect().top : secRect.top;
-    const curtainH = curtain ? curtain.offsetHeight : vh * 0.56;
+    const firstEdRect = firstEd.getBoundingClientRect();
     const outroRect = outro?.getBoundingClientRect() ?? null;
 
-    // 远离长评章节且未激活时，提前做轻量颜色同步并跳过多余计算
-    if (secRect.top > vh * 1.5 && !isSectionActive) {
-      applyPalette(timelinePaperBg, timelineInkFg);
+    // 锚点跳出转场时也要收起固定扉页，避免它挡住上方章节。
+    if (secRect.top > vh && !isSectionActive) {
+      updateCurtain(secRect.top, firstEdRect.top, vh, isReduced);
+      applyPalette(firstBg, firstFg);
       return;
     }
 
@@ -173,7 +169,7 @@ export function setupPreviewLongReviews() {
     }
     const activeExpTop = plates[activeIdx]?.expansion?.getBoundingClientRect().top ?? Infinity;
 
-    const stickyTop = isDesktop ? readStickyTop(plates[0]?.stageCol ?? null) : 86;
+    const stickyTop = readStickyTop(firstEd);
     const plateReads =
       isDesktop && !isReduced
         ? plates.map((item) => {
@@ -195,25 +191,11 @@ export function setupPreviewLongReviews() {
 
     // ==================== 2. 纯 WRITE 阶段（仅在值变化时写入 DOM / CSS 变量） ====================
 
-    // 2.1 暗场沉降进度（WatchTimeline #eaf0eb -> Essay 01 #4A1F2A）
-    const descentRaw = clamp((vh * 0.84 - curtainTop) / Math.max(240, curtainH + vh * 0.2), 0, 1);
-    const descentT = smoothstep(descentRaw);
-
-    if (curtainCopy) {
-      if (isReduced) {
-        curtainCopy.style.opacity = "1";
-        curtainCopy.style.transform = "";
-      } else {
-        const appear = smoothstep(clamp(descentRaw / 0.38, 0, 1));
-        const fadeOut = 1 - smoothstep(clamp((descentRaw - 0.62) / 0.34, 0, 1));
-        const lift = (descentRaw - 0.45) * -46;
-        curtainCopy.style.opacity = (appear * fadeOut).toFixed(3);
-        curtainCopy.style.transform = `translate3d(0, ${lift.toFixed(1)}px, 0)`;
-      }
-    }
+    // 2.1 先用曲线覆盖浅纸色，章名在稳定的首篇底色上展示。
+    updateCurtain(secRect.top, firstEdRect.top, vh, isReduced);
 
     // 2.2 顶部双层细线栏与水平标题带仅在进入长评第一篇之后显现，进入尾声页脚区域时自动收起
-    const enteredFirst = firstEdRect ? firstEdRect.top <= vh * 0.48 : secRect.top <= 0;
+    const enteredFirst = firstEdRect.top <= vh * (isReduced ? .48 : .19);
     const inOutro = Boolean(outroRect && outroRect.top <= vh * 0.72);
     isSectionActive = enteredFirst && secRect.bottom > vh * 0.22 && !inOutro;
 
@@ -231,21 +213,8 @@ export function setupPreviewLongReviews() {
       ringFill.style.strokeDashoffset = `${(ringCircumference * (1 - localProgress)).toFixed(2)}`;
     }
 
-    // 2.4 色彩过渡：暗场过渡幕（时间轴纸色 -> 首篇酒红），进入篇目后各篇连续 RGB 换色直至尾声浅纸白
-    if (descentRaw < 0.995 && (!firstEdRect || firstEdRect.top > vh * 0.35)) {
-      applyPalette(
-        [
-          lerp(timelinePaperBg[0], firstBg[0], descentT),
-          lerp(timelinePaperBg[1], firstBg[1], descentT),
-          lerp(timelinePaperBg[2], firstBg[2], descentT),
-        ],
-        [
-          lerp(timelineInkFg[0], firstFg[0], descentT),
-          lerp(timelineInkFg[1], firstFg[1], descentT),
-          lerp(timelineInkFg[2], firstFg[2], descentT),
-        ],
-      );
-    } else if (themeStops.length) {
+    // 2.4 扉页与首篇同色，之后各篇连续换色直至尾声浅纸白。
+    if (themeStops.length) {
       const maxScroll = Math.max(1, docScrollH - vh);
       const bottomBoost = smoothstep(clamp((scrollY - (maxScroll - vh * 0.55)) / (vh * 0.45), 0, 1));
       const anchorY = scrollY + vh * lerp(0.44, 0.92, bottomBoost);
@@ -369,7 +338,8 @@ export function setupPreviewLongReviews() {
 
       let panRatio = 0;
       const panSpan = vh * 0.74;
-      if (splitRect.top > stickyTop + 1) {
+      // 首图已经由扉页揭开，进场时保持取景不漂移。
+      if (i > 0 && splitRect.top > stickyTop + 1) {
         panRatio = -clamp((splitRect.top - stickyTop) / panSpan, 0, 1);
       } else if (splitRect.bottom < stickyTop + plateH - 1) {
         panRatio = clamp((stickyTop + plateH - splitRect.bottom) / panSpan, 0, 1);
@@ -389,6 +359,7 @@ export function setupPreviewLongReviews() {
   }
 
   window.addEventListener("scroll", scheduleUpdate, { passive: true });
+  reduceMotion.addEventListener("change", scheduleUpdate);
   window.addEventListener("resize", () => {
     cachedStickyWidth = -1;
     currentEditionIndex = -1;

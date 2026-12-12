@@ -31,6 +31,8 @@ const SHOWCASE_FINALE_REVERSE_DURATION = 680;
 const SHOWCASE_MORPH_REVERSE_DURATION = 1650;
 const GESTURE_GAP = 135;
 const ALIGN_TOLERANCE = 1.5;
+// 大幅拨动滚轮时，每屏至少经过约 620ms，小幅滚动仍按手势距离走。
+const CURTAIN_MS_PER_VIEWPORT = 620;
 // 触摸位移放大 15%，余滑按松手速度衰减，最多滑过视口的 28%。
 const TOUCH_SCROLL_SCALE = 1.15;
 const TOUCH_SNAP_DISTANCE = 42;
@@ -87,6 +89,7 @@ export function setupPreviewSnap() {
   let active: ActiveSnap | null = null;
   let lrSettleFrame = 0;
   let lrSettleWrittenY = 0;
+  let curtainTarget: number | null = null;
   let lrCatchGate: { direction: Direction; until: number; hardCap: number } | null = null;
   let lrLastWheelAt = -Infinity;
   let lrLastWheelDir: Direction | 0 = 0;
@@ -94,9 +97,53 @@ export function setupPreviewSnap() {
   let lrLastProjectedDir: Direction | 0 = 0;
 
   function cancelLrSettle() {
+    curtainTarget = null;
     if (!lrSettleFrame) return;
     cancelAnimationFrame(lrSettleFrame);
     lrSettleFrame = 0;
+  }
+
+  /** 平滑跟随滚轮的实际行程，换向立即从当前位置回退，只在两端轻吸附。 */
+  function scrollCurtain(delta: number, start: number, end: number) {
+    if (curtainTarget === null) {
+      // 滚轮接手键盘或触摸触发的收停时，取消尚未完成的旧位移。
+      cancelLrSettle();
+      lrCatchGate = null;
+      lrProjectedY = null;
+    }
+    const direction = delta > 0 ? 1 : -1;
+    const y = window.scrollY;
+    const base = curtainTarget !== null && (curtainTarget - y) * direction > 0 ? curtainTarget : y;
+    const edge = direction > 0 ? end : start;
+    const next = base + delta;
+    curtainTarget = (edge - next) * direction < window.innerHeight * .065 ? edge : next;
+    if (lrSettleFrame) return;
+
+    lrSettleWrittenY = y;
+    let position = y;
+    let previous = performance.now();
+    function follow(now: number) {
+      if (curtainTarget === null) return;
+      const elapsed = Math.max(1, now - previous);
+      const limit = elapsed * window.innerHeight / CURTAIN_MS_PER_VIEWPORT;
+      const step = (curtainTarget - position) * (1 - Math.exp(-elapsed / 62));
+      previous = now;
+      position += Math.max(-limit, Math.min(limit, step));
+      const done = Math.abs(curtainTarget - position) < .75;
+      window.scrollTo({ top: done ? curtainTarget : position, behavior: "instant" });
+      lrSettleWrittenY = window.scrollY;
+      if (!done) {
+        lrSettleFrame = requestAnimationFrame(follow);
+        return;
+      }
+      // 屏蔽刚到达边界的同向惯性，让下一次手势再翻动正文或短评。
+      if (curtainTarget === end || curtainTarget === start) {
+        consumedWheel = { direction: curtainTarget === end ? 1 : -1, until: now + GESTURE_GAP };
+      }
+      curtainTarget = null;
+      lrSettleFrame = 0;
+    }
+    lrSettleFrame = requestAnimationFrame(follow);
   }
 
   /** 长评各篇左图定住位的柔滑收停（与 demo2 一致的立方缓出 + 同手势余波抑制）。 */
@@ -178,7 +225,7 @@ export function setupPreviewSnap() {
     const direction: Direction = delta > 0 ? 1 : -1;
     const { hero, heroEnd, collection, collectionEnd, journal, journalEnd,
       journalFanEnd, reviews: reviewsTop, reviewsDock, reviewsEnd, memories: memoriesTop,
-      hasLongReviews, longReviewsFirst, longReviewStops, hasJournalAnimation, showcaseSticky } = scrollLayout(y);
+      hasLongReviews, longReviewStops, hasJournalAnimation, showcaseSticky } = scrollLayout(y);
 
     // 画廊和海报动画可能还在追赶滚动位置，完全显现后才能消耗阅读行程。
     if (direction === 1) {
@@ -188,30 +235,20 @@ export function setupPreviewSnap() {
         && reviews!.dataset.journalReady === "false") return { target: Math.max(y, reviewsTop) };
     }
 
-    // 长评区域内各篇“左图正好定住”的边界：向下跨过时先定住左图，下一次滑动再让右侧内容向下滚动。
+    // 时间轴和首篇之间连续滚动，首篇与后续各篇共用左图停靠规则。
     const longReviewDownBoundaries: Boundary[] = hasLongReviews
       ? [
-          { at: memoriesTop, snap: { from: "memories", to: "long-reviews", direction: 1, target: longReviewsFirst } },
-          ...longReviewStops.slice(1).map((stop) => ({ at: stop.lockY, smoothDirection: 1 as Direction })),
+          { at: memoriesTop },
+          ...longReviewStops.map((stop) => ({ at: stop.lockY, smoothDirection: 1 as Direction })),
         ]
       : [];
 
-    // 在某篇长评右侧阅读区向上滚回本篇顶起点时轻柔停住；在首篇顶部或暗场过渡幕内往上滑则平滑退回「观看时间轴」。
-    const inCurtainZone = hasLongReviews && y > memoriesTop + ALIGN_TOLERANCE && y < longReviewsFirst - ALIGN_TOLERANCE;
+    // 回读每篇时停在图文起点，继续向上则按实际滑动距离倒放扉页。
     const longReviewUpBoundaries: Boundary[] = hasLongReviews
-      ? [
-          ...[...longReviewStops]
-            .reverse()
-            .filter((stop, idxFromEnd) => idxFromEnd < longReviewStops.length - 1 && y > stop.lockY + ALIGN_TOLERANCE && y <= stop.releaseY + 60)
-            .map((stop) => ({ at: stop.lockY, smoothDirection: -1 as Direction })),
-          ...(y > longReviewsFirst + ALIGN_TOLERANCE && y <= longReviewStops[0].releaseY + 60
-            ? [{ at: longReviewsFirst, smoothDirection: -1 as Direction }]
-            : []),
-          {
-            at: inCurtainZone ? y : longReviewsFirst,
-            snap: { from: "long-reviews", to: "memories", direction: -1, target: memoriesTop },
-          },
-        ]
+      ? [...longReviewStops]
+          .reverse()
+          .filter((stop) => y > stop.lockY + ALIGN_TOLERANCE && y <= stop.releaseY + 60)
+          .map((stop) => ({ at: stop.lockY, smoothDirection: -1 as Direction }))
       : [];
 
     // 起点负责保留可读行程，终点负责吸附；跨过多个章节时只处理遇到的第一个。
@@ -305,17 +342,12 @@ export function setupPreviewSnap() {
         ? SHOWCASE_FINALE_REVERSE_DURATION
         : SHOWCASE_MORPH_REVERSE_DURATION;
     const minReverse = next.finale ? 320 : 480;
-    const longReviewCurtain =
-      (next.from === "memories" && next.to === "long-reviews") ||
-      (next.from === "long-reviews" && next.to === "memories");
     const duration = heroExit ? HERO_EXIT_DURATION
-      : longReviewCurtain
-        ? (next.to === "long-reviews" ? 1160 : 980)
-        : showcaseMorph
-          ? reversing
-            ? Math.max(minReverse, Math.min(morphBaseDuration, Math.round(morphBaseDuration * Math.abs(distance) / Math.max(1, Math.abs(returnTo - next.target)))))
-            : morphBaseDuration
-          : reversing ? Math.max(360, Math.min(1000, 1000 * Math.sqrt(Math.abs(distance) / window.innerHeight))) : 1000;
+      : showcaseMorph
+        ? reversing
+          ? Math.max(minReverse, Math.min(morphBaseDuration, Math.round(morphBaseDuration * Math.abs(distance) / Math.max(1, Math.abs(returnTo - next.target)))))
+          : morphBaseDuration
+        : reversing ? Math.max(360, Math.min(1000, 1000 * Math.sqrt(Math.abs(distance) / window.innerHeight))) : 1000;
     const startedAt = performance.now();
     active = { ...next, origin: returnTo ?? start, progress: 0, writtenY: start, reversing };
     oppositeDelta = 0;
@@ -324,12 +356,12 @@ export function setupPreviewSnap() {
     function tick(now: number) {
       if (!active) return;
       const time = Math.min(1, Math.max(0, (now - startedAt) / duration));
-      // 末段交接正向承接滚轮速度直接流出，反向、长评暗场沉降与整段回跳采用对称正弦缓入缓出。
+      // 末段交接正向承接滚轮速度直接流出，反向与整段回跳采用对称正弦缓入缓出。
       active.progress = heroExit
         ? 1 - (1 - time) ** 2.4
         : finaleForward
           ? 1 - (1 - time) ** 2.6
-          : (showcaseMorph || longReviewCurtain)
+          : showcaseMorph
             ? (time === 1 ? 1 : morphEase(time))
             : time === 1 ? 1 : pageEase(time);
       window.scrollTo({ top: start + distance * active.progress, behavior: "instant" });
@@ -409,9 +441,9 @@ export function setupPreviewSnap() {
 
     // 长评连续阅读区：保留浏览器原生平滑滚动（避免 behavior:"instant" 按格生硬闪跳），
     // 仅在跨过某篇左图定住位 lockY 或从首篇顶部向上返回时间轴时介入平滑收停。
-    if (!active) {
-      const y = window.scrollY;
-      const layout = scrollLayout(y);
+    const y = window.scrollY;
+    const layout = active ? null : scrollLayout(y);
+    if (layout && curtainTarget === null) {
       if (layout.hasLongReviews && y >= layout.longReviewsFirst - ALIGN_TOLERANCE) {
         const gap = now - lrLastWheelAt;
         const isFreshGesture = gap > 165 || direction !== lrLastWheelDir;
@@ -521,6 +553,17 @@ export function setupPreviewSnap() {
     if (consumedWheel) {
       consumedWheel.until = now + GESTURE_GAP;
       return;
+    }
+    if (layout?.hasLongReviews) {
+      const { memories: start, longReviewsFirst: end } = layout;
+      const inCurtain = direction === 1
+        ? y >= start - ALIGN_TOLERANCE && y < end - ALIGN_TOLERANCE
+        : y > start + ALIGN_TOLERANCE && y <= end + ALIGN_TOLERANCE;
+      if (inCurtain || curtainTarget !== null) {
+        wheelDelta = 0;
+        scrollCurtain(delta, start, end);
+        return;
+      }
     }
     const next = scrollAction(delta);
     if (!next) {
